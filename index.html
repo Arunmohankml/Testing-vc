@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CitizenIV \u2014 Proximity Voice</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.2/peerjs.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&family=Share+Tech+Mono&display=swap');
+
+  :root {
+    --green: #00ff88;
+    --red: #ff3355;
+    --blue: #00aaff;
+    --yellow: #ffcc00;
+    --bg: #0a0c10;
+    --panel: #0d1117;
+    --border: #1e2a38;
+    --text: #c8d6e5;
+    --dim: #4a5568;
+    --prox-max: 300px; /* max distance for voice */
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Rajdhani', sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* \u2500\u2500\u2500 SCANLINE OVERLAY \u2500\u2500\u2500 */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.08) 2px, rgba(0,0,0,0.08) 4px);
+    pointer-events: none;
+    z-index: 999;
+  }
+
+  /* \u2500\u2500\u2500 JOIN SCREEN \u2500\u2500\u2500 */
+  #join-screen {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, #0d1a26 0%, #0a0c10 70%);
+    z-index: 100;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .join-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 40px 50px;
+    width: 420px;
+    position: relative;
+    box-shadow: 0 0 60px rgba(0,255,136,0.05), inset 0 0 30px rgba(0,0,0,0.5);
+  }
+
+  .join-box::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--green), transparent);
+  }
+
+  .logo {
+    font-size: 11px;
+    letter-spacing: 6px;
+    color: var(--green);
+    text-transform: uppercase;
+    font-family: 'Share Tech Mono', monospace;
+    margin-bottom: 6px;
+    opacity: 0.7;
+  }
+
+  h1 {
+    font-size: 36px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: #fff;
+    margin-bottom: 4px;
+  }
+
+  h1 span { color: var(--green); }
+
+  .subtitle {
+    font-size: 12px;
+    color: var(--dim);
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    margin-bottom: 36px;
+    font-family: 'Share Tech Mono', monospace;
+  }
+
+  .field-label {
+    font-size: 11px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--dim);
+    margin-bottom: 8px;
+    font-family: 'Share Tech Mono', monospace;
+  }
+
+  input[type="text"] {
+    width: 100%;
+    background: rgba(0,0,0,0.4);
+    border: 1px solid var(--border);
+    border-bottom-color: var(--green);
+    color: #fff;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 14px;
+    padding: 12px 14px;
+    outline: none;
+    transition: border-color 0.2s;
+    margin-bottom: 20px;
+    letter-spacing: 2px;
+  }
+
+  input[type="text"]:focus { border-color: var(--green); box-shadow: 0 0 10px rgba(0,255,136,0.1); }
+
+  .avatar-pick {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 28px;
+    flex-wrap: wrap;
+  }
+
+  .av-opt {
+    width: 44px; height: 44px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    cursor: pointer;
+    font-size: 20px;
+    display: flex; align-items: center; justify-content: center;
+    transition: border-color 0.2s, transform 0.2s;
+    background: rgba(0,0,0,0.3);
+  }
+
+  .av-opt:hover, .av-opt.selected { border-color: var(--green); transform: scale(1.1); }
+
+  .join-btn {
+    width: 100%;
+    background: transparent;
+    border: 1px solid var(--green);
+    color: var(--green);
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    padding: 14px;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .join-btn::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: var(--green);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 0.2s;
+    z-index: -1;
+  }
+
+  .join-btn:hover { color: #000; }
+  .join-btn:hover::before { transform: scaleX(1); }
+
+  .room-share {
+    margin-top: 24px;
+    padding: 14px;
+    background: rgba(0,255,136,0.03);
+    border: 1px solid rgba(0,255,136,0.1);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--dim);
+    text-align: center;
+  }
+
+  .room-share span { color: var(--green); letter-spacing: 1px; }
+
+  /* \u2500\u2500\u2500 MAIN GAME WORLD \u2500\u2500\u2500 */
+  #game-world {
+    display: none;
+    width: 100vw;
+    height: 100vh;
+    position: relative;
+  }
+
+  #world-canvas {
+    width: 100%;
+    height: 100%;
+    background:
+      radial-gradient(ellipse at 30% 40%, rgba(0,50,30,0.2) 0%, transparent 60%),
+      radial-gradient(ellipse at 70% 60%, rgba(0,20,50,0.3) 0%, transparent 60%),
+      #0a0c10;
+    position: relative;
+    overflow: hidden;
+    cursor: none;
+  }
+
+  /* Grid lines like a tactical map */
+  #world-canvas::before {
+    content: '';
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(30,42,56,0.4) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(30,42,56,0.4) 1px, transparent 1px);
+    background-size: 60px 60px;
+  }
+
+  /* Zone indicator */
+  .zone {
+    position: absolute;
+    border: 1px dashed rgba(0,255,136,0.1);
+    border-radius: 50%;
+    pointer-events: none;
+    animation: pulse-zone 3s ease-in-out infinite;
+  }
+
+  @keyframes pulse-zone {
+    0%, 100% { opacity: 0.2; }
+    50% { opacity: 0.5; }
+  }
+
+  /* \u2500\u2500\u2500 PLAYER AVATAR \u2500\u2500\u2500 */
+  .player {
+    position: absolute;
+    width: 56px;
+    text-align: center;
+    transform: translate(-50%, -50%);
+    cursor: grab;
+    user-select: none;
+    z-index: 10;
+    transition: none;
+  }
+
+  .player.remote { cursor: default; }
+
+  .player-bubble {
+    width: 56px; height: 56px;
+    border-radius: 50%;
+    border: 2px solid var(--green);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 26px;
+    background: rgba(0,20,15,0.8);
+    margin: 0 auto 4px;
+    position: relative;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+
+  .player.speaking .player-bubble {
+    border-color: var(--green);
+    box-shadow: 0 0 0 4px rgba(0,255,136,0.25), 0 0 20px rgba(0,255,136,0.3);
+    animation: voice-ring 0.8s ease-in-out infinite;
+  }
+
+  @keyframes voice-ring {
+    0%, 100% { box-shadow: 0 0 0 3px rgba(0,255,136,0.3), 0 0 15px rgba(0,255,136,0.2); }
+    50% { box-shadow: 0 0 0 8px rgba(0,255,136,0.15), 0 0 30px rgba(0,255,136,0.3); }
+  }
+
+  .player.muted .player-bubble { border-color: var(--red); }
+
+  .player-name {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--text);
+    letter-spacing: 1px;
+    text-shadow: 0 0 8px rgba(0,0,0,0.8);
+    white-space: nowrap;
+  }
+
+  .player-tag {
+    font-size: 9px;
+    color: var(--green);
+    font-family: 'Share Tech Mono', monospace;
+  }
+
+  /* Prox circle around local player */
+  .prox-ring {
+    position: absolute;
+    border-radius: 50%;
+    border: 1px dashed rgba(0,255,136,0.15);
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    z-index: 5;
+    animation: ring-spin 8s linear infinite;
+  }
+
+  @keyframes ring-spin {
+    from { transform: translate(-50%,-50%) rotate(0deg); }
+    to { transform: translate(-50%,-50%) rotate(360deg); }
+  }
+
+  /* \u2500\u2500\u2500 HUD PANEL \u2500\u2500\u2500 */
+  #hud {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 52px;
+    background: rgba(10,12,16,0.95);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+    gap: 16px;
+    z-index: 50;
+    backdrop-filter: blur(10px);
+  }
+
+  .hud-logo {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: #fff;
+    margin-right: 8px;
+  }
+
+  .hud-logo span { color: var(--green); }
+
+  .hud-divider {
+    width: 1px;
+    height: 24px;
+    background: var(--border);
+  }
+
+  .hud-stat {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--dim);
+  }
+
+  .hud-stat .val { color: var(--green); }
+  .hud-stat .dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 6px var(--green);
+    animation: blink 1.5s ease-in-out infinite;
+  }
+
+  .hud-stat .dot.red { background: var(--red); box-shadow: 0 0 6px var(--red); }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  .hud-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  /* \u2500\u2500\u2500 VOICE CONTROL PANEL \u2500\u2500\u2500 */
+  #voice-panel {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(10,12,16,0.95);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 8px 12px;
+    z-index: 50;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 0 40px rgba(0,0,0,0.5);
+  }
+
+  #voice-panel::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 20%; right: 20%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--green), transparent);
+  }
+
+  .vc-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    padding: 8px 14px;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 38px;
+  }
+
+  .vc-btn:hover { border-color: var(--text); color: #fff; }
+
+  .vc-btn.active { border-color: var(--green); color: var(--green); }
+  .vc-btn.danger { border-color: var(--red); color: var(--red); }
+  .vc-btn.danger:hover { background: rgba(255,51,85,0.1); }
+
+  .vc-icon { font-size: 16px; }
+
+  /* Volume slider */
+  .vol-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px;
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
+
+  .vol-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--dim);
+    letter-spacing: 2px;
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    width: 90px;
+    height: 3px;
+    background: var(--border);
+    outline: none;
+    border-radius: 2px;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--green);
+    cursor: pointer;
+    box-shadow: 0 0 6px rgba(0,255,136,0.5);
+  }
+
+  /* \u2500\u2500\u2500 ROOM PANEL \u2500\u2500\u2500 */
+  #room-panel {
+    position: fixed;
+    top: 60px;
+    right: 16px;
+    width: 220px;
+    background: rgba(10,12,16,0.95);
+    border: 1px solid var(--border);
+    z-index: 50;
+    backdrop-filter: blur(10px);
+  }
+
+  .room-header {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: 10px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--dim);
+    font-family: 'Share Tech Mono', monospace;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .room-header .count {
+    background: var(--green);
+    color: #000;
+    font-size: 9px;
+    padding: 2px 6px;
+    font-weight: 700;
+  }
+
+  .room-member {
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid rgba(30,42,56,0.5);
+    font-size: 13px;
+  }
+
+  .room-member .av { font-size: 18px; }
+  .room-member .info { flex: 1; }
+  .room-member .mname {
+    font-weight: 600;
+    color: #fff;
+    letter-spacing: 1px;
+  }
+
+  .room-member .mdist {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--dim);
+  }
+
+  .room-member .mvol {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--green);
+  }
+
+  /* \u2500\u2500\u2500 ROOM ID SHARE \u2500\u2500\u2500 */
+  #room-id-bar {
+    position: fixed;
+    top: 60px;
+    left: 16px;
+    background: rgba(10,12,16,0.95);
+    border: 1px solid var(--border);
+    padding: 10px 14px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 260px;
+  }
+
+  .rid-label { color: var(--dim); font-size: 9px; letter-spacing: 3px; text-transform: uppercase; }
+  .rid-val { color: var(--green); letter-spacing: 1px; word-break: break-all; }
+
+  .copy-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--dim);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    padding: 5px 10px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .copy-btn:hover { border-color: var(--green); color: var(--green); }
+
+  /* \u2500\u2500\u2500 INSTRUCTIONS \u2500\u2500\u2500 */
+  #instructions {
+    position: fixed;
+    bottom: 80px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--dim);
+    letter-spacing: 2px;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  /* \u2500\u2500\u2500 NOTIFICATIONS \u2500\u2500\u2500 */
+  #notif {
+    position: fixed;
+    top: 64px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 200;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .notif-item {
+    background: rgba(10,12,16,0.95);
+    border-left: 2px solid var(--green);
+    padding: 8px 16px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--text);
+    letter-spacing: 1px;
+    animation: notif-in 0.2s ease;
+    white-space: nowrap;
+  }
+
+  .notif-item.error { border-left-color: var(--red); }
+
+  @keyframes notif-in {
+    from { opacity: 0; transform: translateY(-10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* \u2500\u2500\u2500 MIC VISUALIZER \u2500\u2500\u2500 */
+  #mic-viz {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 22px;
+    padding: 0 8px;
+  }
+
+  .mic-bar {
+    width: 3px;
+    background: var(--green);
+    border-radius: 2px;
+    transition: height 0.08s ease;
+    min-height: 2px;
+  }
+
+  /* \u2500\u2500\u2500 CONNECTING OVERLAY \u2500\u2500\u2500 */
+  #connecting {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(10,12,16,0.9);
+    z-index: 80;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 16px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 13px;
+    letter-spacing: 3px;
+    color: var(--green);
+  }
+
+  .spinner {
+    width: 40px; height: 40px;
+    border: 2px solid var(--border);
+    border-top-color: var(--green);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .voice-indicator {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+  }
+
+  /* Player movement trail */
+  .move-key-hint {
+    position: fixed;
+    bottom: 130px;
+    right: 16px;
+    display: grid;
+    grid-template-columns: repeat(3, 32px);
+    grid-template-rows: repeat(2, 32px);
+    gap: 3px;
+    z-index: 50;
+    opacity: 0.4;
+  }
+
+  .key {
+    background: rgba(30,42,56,0.6);
+    border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--dim);
+  }
+
+  .key.active { border-color: var(--green); color: var(--green); background: rgba(0,255,136,0.05); }
+  .key.empty { background: transparent; border: none; }
+</style>
+</head>
+<body>
+
+<!-- JOIN SCREEN -->
+<div id="join-screen">
+  <div class="join-box">
+    <div class="logo">CitizenIV Systems</div>
+    <h1>CITIZEN<span>IV</span></h1>
+    <div class="subtitle">Proximity Voice Network</div>
+
+    <div class="field-label">Your Callsign</div>
+    <input type="text" id="username-input" placeholder="ENTER NAME..." maxlength="16" />
+
+    <div class="field-label">Avatar</div>
+    <div class="avatar-pick" id="avatar-pick">
+      <div class="av-opt selected" data-av="\ud83d\udc64">\ud83d\udc64</div>
+      <div class="av-opt" data-av="\ud83d\udd75\ufe0f">\ud83d\udd75\ufe0f</div>
+      <div class="av-opt" data-av="\ud83d\udc6e">\ud83d\udc6e</div>
+      <div class="av-opt" data-av="\ud83e\uddd1\u200d\ud83d\udcbb">\ud83e\uddd1\u200d\ud83d\udcbb</div>
+      <div class="av-opt" data-av="\ud83e\udd20">\ud83e\udd20</div>
+      <div class="av-opt" data-av="\ud83e\udd77">\ud83e\udd77</div>
+      <div class="av-opt" data-av="\ud83c\udfaf">\ud83c\udfaf</div>
+      <div class="av-opt" data-av="\ud83e\udd16">\ud83e\udd16</div>
+    </div>
+
+    <div class="field-label">Room ID <span style="color:var(--dim)">(leave blank to create new)</span></div>
+    <input type="text" id="room-input" placeholder="PASTE ROOM ID TO JOIN..." />
+
+    <button class="join-btn" id="join-btn">\u2b21 CONNECT TO NETWORK</button>
+
+    <div class="room-share" id="room-share-info" style="display:none">
+      Share this room: <span id="share-room-id"></span>
+    </div>
+  </div>
+</div>
+
+<!-- CONNECTING -->
+<div id="connecting">
+  <div class="spinner"></div>
+  <span id="connecting-text">ESTABLISHING LINK...</span>
+</div>
+
+<!-- GAME WORLD -->
+<div id="game-world">
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="hud-logo">CITIZEN<span>IV</span></div>
+    <div class="hud-divider"></div>
+    <div class="hud-stat">
+      <div class="dot" id="net-dot"></div>
+      <span>NET</span>
+      <span class="val" id="net-status">P2P</span>
+    </div>
+    <div class="hud-divider"></div>
+    <div class="hud-stat">
+      <div class="dot"></div>
+      <span>PLAYERS</span>
+      <span class="val" id="hud-count">1</span>
+    </div>
+    <div class="hud-divider"></div>
+    <div class="hud-stat">
+      <span>ROOM</span>
+      <span class="val" id="hud-room">\u2014</span>
+    </div>
+    <div class="hud-right">
+      <div class="hud-stat">
+        <span id="hud-username">\u2014</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- WORLD -->
+  <div id="world-canvas" id="world">
+    <!-- players rendered here -->
+    <!-- proximity ring -->
+    <div class="prox-ring" id="prox-ring" style="width:600px;height:600px;display:none;"></div>
+  </div>
+
+  <!-- ROOM ID BAR -->
+  <div id="room-id-bar">
+    <div class="rid-label">Room ID</div>
+    <div class="rid-val" id="room-id-display">\u2014</div>
+    <button class="copy-btn" id="copy-btn">\u2295 COPY &amp; SHARE</button>
+  </div>
+
+  <!-- ROOM PANEL -->
+  <div id="room-panel">
+    <div class="room-header">
+      <span>Players</span>
+      <span class="count" id="room-count">1</span>
+    </div>
+    <div id="room-members"></div>
+  </div>
+
+  <!-- VOICE PANEL -->
+  <div id="voice-panel">
+    <button class="vc-btn active" id="btn-mute">
+      <span class="vc-icon">\ud83c\udf99\ufe0f</span><span id="mute-label">LIVE</span>
+    </button>
+
+    <div class="vol-wrap">
+      <div class="vol-label">VOL</div>
+      <input type="range" id="vol-slider" min="0" max="100" value="100" />
+      <div class="vol-label" style="color:var(--green)" id="vol-val">100</div>
+    </div>
+
+    <div id="mic-viz">
+      <div class="mic-bar" style="height:4px"></div>
+      <div class="mic-bar" style="height:8px"></div>
+      <div class="mic-bar" style="height:4px"></div>
+      <div class="mic-bar" style="height:12px"></div>
+      <div class="mic-bar" style="height:6px"></div>
+      <div class="mic-bar" style="height:10px"></div>
+      <div class="mic-bar" style="height:4px"></div>
+    </div>
+
+    <button class="vc-btn danger" id="btn-leave">
+      <span class="vc-icon">\u23fb</span> DISCONNECT
+    </button>
+  </div>
+
+  <!-- INSTRUCTIONS -->
+  <div id="instructions">WASD / ARROW KEYS \u2014 MOVE PLAYER &nbsp;\u00b7&nbsp; APPROACH OTHERS TO TALK</div>
+
+  <!-- MOVE KEY HINT -->
+  <div class="move-key-hint">
+    <div class="key empty"></div>
+    <div class="key" id="key-w">W</div>
+    <div class="key empty"></div>
+    <div class="key" id="key-a">A</div>
+    <div class="key" id="key-s">S</div>
+    <div class="key" id="key-d">D</div>
+  </div>
+
+</div>
+
+<!-- NOTIFICATIONS -->
+<div id="notif"></div>
+
+<script>
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+//  CitizenIV Proximity Voice Chat
+//  Pure HTML/CSS/JS + PeerJS (WebRTC)
+//  No backend required
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+
+const PROX_MAX = 350;    // pixels \u2014 full silence
+const PROX_MIN = 80;     // pixels \u2014 full volume
+const SPEED = 3;
+const WORLD_W = () => document.getElementById('world-canvas').clientWidth;
+const WORLD_H = () => document.getElementById('world-canvas').clientHeight;
+
+// \u2500\u2500\u2500 STATE \u2500\u2500\u2500
+let peer = null;
+let localStream = null;
+let myId = null;
+let myName = '';
+let myAvatar = '\ud83d\udc64';
+let roomId = null;
+let isMuted = false;
+let masterVolume = 1.0;
+
+let localPos = { x: 0, y: 0 };
+let dragging = false;
+let dragOffset = { x: 0, y: 0 };
+let keys = {};
+
+// peers: { peerId: { conn, call, audio, audioCtx, gainNode, pos, name, avatar, el } }
+let peers = {};
+
+let analyser = null;
+let micDataArray = null;
+let audioCtx = null;
+
+// \u2500\u2500\u2500 AVATAR PICKER \u2500\u2500\u2500
+let selectedAvatar = '\ud83d\udc64';
+document.querySelectorAll('.av-opt').forEach(el => {
+  el.addEventListener('click', () => {
+    document.querySelectorAll('.av-opt').forEach(e => e.classList.remove('selected'));
+    el.classList.add('selected');
+    selectedAvatar = el.dataset.av;
+  });
+});
+
+// \u2500\u2500\u2500 JOIN \u2500\u2500\u2500
+document.getElementById('join-btn').addEventListener('click', startJoin);
+document.getElementById('username-input').addEventListener('keydown', e => { if (e.key === 'Enter') startJoin(); });
+
+function startJoin() {
+  const name = document.getElementById('username-input').value.trim();
+  if (!name) { showNotif('Enter a callsign!', true); return; }
+  myName = name.toUpperCase();
+  myAvatar = selectedAvatar;
+  const joinRoom = document.getElementById('room-input').value.trim();
+  document.getElementById('join-screen').style.display = 'none';
+  document.getElementById('connecting').style.display = 'flex';
+  initMic().then(() => {
+    initPeer(joinRoom || null);
+  }).catch(err => {
+    showNotif('MIC ACCESS DENIED \u2014 ' + err.message, true);
+    initPeer(joinRoom || null);
+  });
+}
+
+// \u2500\u2500\u2500 MIC \u2500\u2500\u2500
+async function initMic() {
+  localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+  setupMicVisualizer();
+}
+
+function setupMicVisualizer() {
+  if (!localStream) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const source = audioCtx.createMediaStreamSource(localStream);
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 256;
+  micDataArray = new Uint8Array(analyser.frequencyBinCount);
+  source.connect(analyser);
+  animateMicViz();
+}
+
+function animateMicViz() {
+  if (!analyser) return;
+  analyser.getByteFrequencyData(micDataArray);
+  const bars = document.querySelectorAll('.mic-bar');
+  const step = Math.floor(micDataArray.length / bars.length);
+  bars.forEach((bar, i) => {
+    const val = micDataArray[i * step] || 0;
+    const h = isMuted ? 2 : Math.max(2, (val / 255) * 22);
+    bar.style.height = h + 'px';
+    bar.style.background = isMuted ? 'var(--red)' : `hsl(${150 - val * 0.3}, 100%, 55%)`;
+  });
+  // Check if speaking
+  const avg = micDataArray.reduce((a, b) => a + b, 0) / micDataArray.length;
+  const myEl = document.getElementById('local-player');
+  if (myEl) {
+    if (!isMuted && avg > 15) myEl.classList.add('speaking');
+    else myEl.classList.remove('speaking');
+  }
+  requestAnimationFrame(animateMicViz);
+}
+
+// \u2500\u2500\u2500 PEER \u2500\u2500\u2500
+function initPeer(joinRoomId) {
+  document.getElementById('connecting-text').textContent = 'CONNECTING TO MESH...';
+
+  // Use a unique ID format for the room host
+  const peerId = 'civ4
